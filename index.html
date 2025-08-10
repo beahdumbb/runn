@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>쇼츠 플레이어 (배너 전용)</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden; }
+    .app { position:fixed; inset:0; display:grid; place-items:center;
+           padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                    env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    .frame {
+      height: min(92vh, 820px);
+      aspect-ratio: 9 / 16;
+      border-radius: 24px;
+      overflow: hidden;
+      background: #000;
+      box-shadow: 0 20px 60px rgba(0,0,0,.6);
+      position: relative;
+      width: auto;
+    }
+    #player { width:100%; height:100%; }
+
+    /* 제목 라벨(선택) */
+    .title {
+      position:absolute; left:12px; top:10px;
+      font-size:14px; color:#fff;
+      background:rgba(0,0,0,.35); padding:6px 10px; border-radius:10px;
+      max-width:85%; backdrop-filter: blur(4px); pointer-events:none;
+    }
+
+    /* 음소거 해제 버튼 */
+    .mute-btn {
+      position:absolute; left:50%; bottom:92px; transform:translateX(-50%);
+      font-size:14px; color:#fff; background:rgba(0,0,0,.55);
+      padding:10px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.2);
+      backdrop-filter:blur(6px); cursor:pointer;
+    }
+    .hidden { display:none; }
+
+    /* 하단 고정 배너 광고 (이미지/GIF/영상 1개) */
+    .ad-banner {
+      position:absolute; left:0; right:0; bottom:0; height:80px;
+      background:rgba(0,0,0,.55); border-top:1px solid rgba(255,255,255,.12);
+      display:flex; align-items:center; justify-content:center;
+      padding:6px 10px; gap:8px; backdrop-filter: blur(6px);
+    }
+    .ad-banner a { display:block; width:100%; height:100%; text-decoration:none; }
+    .ad-banner img, .ad-banner video { width:100%; height:100%; object-fit:contain; display:block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="frame">
+      <div id="player"></div>
+      <div id="title" class="title">Loading…</div>
+
+      <!-- 🔸배너 광고: 이미지/GIF/MP4 한 개만 표시 -->
+      <div class="ad-banner">
+        <a id="adLink" href="#" target="_blank" rel="noopener">
+          <img id="adImg" class="hidden" alt="ad" />
+          <video id="adVideo" class="hidden" autoplay muted loop playsinline></video>
+        </a>
+      </div>
+
+      <button id="muteBtn" class="mute-btn">탭하면 소리 켜짐 🔊</button>
+    </div>
+  </div>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    // ✅ 1) 본인 플레이리스트 ID
+    const PLAYLIST_ID = 'PLr23wSpGJPzuSKhFnrNxU1Z8-sX3XK_Xt';
+
+    // ✅ 2) 배너 파일과 클릭 링크(딱 1개만)
+    // ads 폴더에 파일 넣고 경로만 바꾸면 됩니다.
+    const BANNER_FILE = 'adds/E0CAA624-C291-437D-ADA0-7FADD8FCCE52_4_5005_c.jpg';        // jpg/png/gif/mp4 다 가능
+    const BANNER_LINK = 'https://www.instagram.com/obeleebakerycafe/#';    // 눌렀을 때 이동할 주소
+
+    // ✅ 3) 랜덤 시작을 원하면 true, 아니면 false
+    const RANDOM_START = true;
+
+    let player;
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        width: '100%', height: '100%',
+        playerVars: {
+          listType: 'playlist',
+          list: PLAYLIST_ID,
+          autoplay: 1,
+          controls: 0,        // 쇼츠 느낌
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          iv_load_policy: 3,
+          cc_load_policy: 0,
+          mute: 1,            // 자동재생 정책 대응
+          origin: window.location.origin
+        },
+        events: {
+          onReady: (e) => {
+            try { e.target.mute(); } catch (_) {}
+            e.target.playVideo();
+            setupBanner();
+            updateTitle();
+            if (RANDOM_START) randomStartWhenReady();
+          },
+          onStateChange: (e) => {
+            if (e.data === YT.PlayerState.PLAYING) updateTitle();
+            if (e.data === YT.PlayerState.ENDED) {
+              try { player.nextVideo(); } catch (_) {}
+            }
+          },
+          onError: () => { try { player.nextVideo(); } catch (_) {} }
+        }
+      });
+    }
+
+    // 제목 업데이트
+    function updateTitle() {
+      const el = document.getElementById('title');
+      try { const d = player.getVideoData(); el.textContent = d?.title || ''; }
+      catch { el.textContent = ''; }
+    }
+
+    // 아주 간단한 랜덤 시작 (전체 섞기 X, 시작 위치만 랜덤)
+    function randomStartWhenReady() {
+      const start = Date.now();
+      const timer = setInterval(() => {
+        try {
+          const list = player.getPlaylist && player.getPlaylist();
+          if (list && list.length) {
+            const i = Math.floor(Math.random() * list.length);
+            player.playVideoAt(i);
+            clearInterval(timer);
+          }
+          if (Date.now() - start > 6000) clearInterval(timer);
+        } catch {}
+      }, 250);
+    }
+
+    // 배너 1개만 표시 (파일 확장자로 이미지/영상 판단)
+    function setupBanner() {
+      const link = document.getElementById('adLink');
+      const img  = document.getElementById('adImg');
+      const vid  = document.getElementById('adVideo');
+
+      link.href = BANNER_LINK || '#';
+      img.classList.add('hidden');
+      vid.classList.add('hidden');
+
+      const ext = (BANNER_FILE.split('.').pop() || '').toLowerCase();
+      const isVideo = ['mp4', 'webm', 'ogv', 'ogg'].includes(ext);
+
+      if (isVideo) {
+        vid.innerHTML = '';
+        const s = document.createElement('source');
+        s.src = BANNER_FILE;
+        s.type = ext === 'webm' ? 'video/webm'
+              : (ext === 'ogv' || ext === 'ogg') ? 'video/ogg'
+              : 'video/mp4';
+        vid.appendChild(s);
+        vid.classList.remove('hidden');
+        vid.load();
+        vid.play().catch(()=>{});
+      } else {
+        img.src = BANNER_FILE;
+        img.alt = 'ad';
+        img.classList.remove('hidden');
+      }
+    }
+
+    // 음소거 토글 버튼
+    const muteBtn = document.getElementById('muteBtn');
+    muteBtn.addEventListener('click', () => {
+      try {
+        if (player.isMuted()) { player.unMute(); muteBtn.classList.add('hidden'); }
+        else { player.mute(); muteBtn.classList.remove('hidden'); }
+      } catch {}
+    });
+  </script>
+</body>
+</html>
